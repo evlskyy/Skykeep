@@ -29,7 +29,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          repo=$GITHUB_REPOSITORY
+          # Releases are published on the upstream repository; a fork has none.
+          parent=$(gh api "repos/$repo" --jq '.parent.full_name // empty') || true
+          [ -n "$parent" ] && repo=$parent
+          tag=$(gh api "repos/$repo/releases/latest" --jq .tag_name)
           store=$(curl -sf -m 60 --retry 3 --retry-delay 20 -H 'Snap-Device-Series: 16' \
             'https://api.snapcraft.io/v2/snaps/info/skykeep?fields=version' \
             | jq -r '[."channel-map"[] | select(.channel.risk == "stable" and .channel.architecture == "amd64") | .version][0] // empty') || true
