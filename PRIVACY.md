@@ -19,7 +19,9 @@ Notes, Reminders, Calendar, Contacts, iCloud Drive and Photos as you use it.
   sign-in and Apple's two-factor codes. So that Skykeep can sign back in by itself, it keeps
   your password and session in your system's secure store: Credential Manager on Windows,
   GNOME Keyring or KWallet on Linux, and on Android sealed with a key held in the Android
-  Keystore. Signing out erases them.
+  Keystore. Signing out erases them. With Remember Password off (at sign-in, or in Settings ›
+  Privacy) the password is never kept, and one kept before is erased: Skykeep asks for it when
+  Apple ends the session.
 - **Your library**, a copy of your iCloud so the apps open instantly and work offline, is kept
   on your device: in Skykeep's data folder on a computer (readable by you alone on Linux), and
   in the app's own private storage on Android. Signing out asks whether to keep it or delete
@@ -40,9 +42,13 @@ Notes, Reminders, Calendar, Contacts, iCloud Drive and Photos as you use it.
   account on the phone. When you sign out, you choose: Keep a Copy leaves them on the phone as
   its own, no longer synced; Remove from Phone removes them with the account.
 - **Connections** (desktop) is off until you add one. An AI app you connect can then read the
-  notes, reminders, events and contacts you let it, on your computer, and may send what it reads
-  to the company behind it, under that company's own privacy policy. You choose what each may do,
-  see what it did, and can remove it at any time. Locked notes are never given.
+  notes, reminders, events, contacts, Drive files and photo details you let it, on your computer,
+  and may send what it reads to the company behind it, under that company's own privacy policy.
+  Of Photos it gets facts such as dates, names and albums, never the pictures or where they were
+  taken. Where you allow it, it can also add notes, add to them, and add, change or delete
+  reminders and events; it is always asked of you before anything is deleted. Contacts, Drive and
+  Photos it can only read. You choose what each may do, see what it did, and can remove it at any time. Locked
+  notes, hidden photos and Recently Deleted are never given.
 - **Search on Linux.** GNOME's search and KDE's KRunner can find items from your library. That
   search runs on your computer.
 
@@ -68,10 +74,6 @@ Apple's password reset page, open in your browser. On Windows and Linux:
 - **Calendar accounts:** only the Nextcloud or CalDAV servers you add, to keep those calendars
   in step. Their passwords stay in your system's secure store. Nothing of your iCloud is sent
   to them, except what you put there yourself: an event, a reminder or a contact.
-- **iPhone notifications** (Linux, off until you turn it on): Apple's App Store, for the icon of
-  each app whose notifications arrive and the cover of what the iPhone plays. Only the app's
-  identifier, or the song's title, artist and album, is sent, with this computer's region where
-  the U.S. store doesn't have it.
 - **Updates:** a copy installed with the Windows installer,
   the `.msi`, the AppImage, or a `.deb` or `.rpm` from the release page asks GitHub for the
   latest version about once a day, sending nothing about you. A `.deb` or `.rpm` copy only

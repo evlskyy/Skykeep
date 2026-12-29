@@ -173,11 +173,11 @@ pub enum Error {
     /// [`Error::Moved`] met after a code: signed in again there, and Apple sent a new code.
     #[error("Apple keeps this Apple Account on your region's iCloud servers, and has sent a new code for them. Enter the new code.")]
     CodeAgain,
-    // A bare 503 can also mean Apple changed its sign-in requirements (#631): which step met
-    // it is in [`Error::detail`], for a report.
+    // A bare 503 can also mean Apple changed its sign-in requirements (#631). Which step met it
+    // is said too: whoever can't sign in sends a picture of the screen, not a report (#855).
     // "Check for a Skykeep update" was a dead end where Skykeep can't check (a package
     // manager's copy): said as what the person can do wherever it came from.
-    #[error("Apple’s sign-in service is unavailable. Try again later. If this continues, Apple may have changed how sign-in works: install the newest Skykeep.")]
+    #[error("Apple’s sign-in service is unavailable. Try again later. If this continues, Apple may have changed how sign-in works: install the newest Skykeep (503, {stage}).")]
     SignInUnavailable { stage: &'static str },
     #[error(
         "Apple asked to wait before signing in again. Try again in 10 minutes: trying \
@@ -1451,6 +1451,11 @@ impl Client {
         if away(&validated) && away(&logged_in) {
             return Err(logged_in);
         }
+        // With no password kept there is no signing back in: the session ends only when Apple
+        // refuses it, never because the network went between the two questions.
+        if away(&logged_in) && self.kept_password().is_none() {
+            return Err(logged_in);
+        }
         self.sign_back_in().await
     }
 
@@ -1574,6 +1579,47 @@ impl Client {
     /// it. Apple retired the old cleartext endpoint; it now answers 503.
     pub async fn sign_in(&mut self, apple_id: &str, password: &str) -> Result<SignInOutcome> {
         self.sign_in_as(apple_id, password, Code::Send).await
+    }
+
+    /// [`Self::sign_in`] with the person's choice, made beside the password, of whether this
+    /// computer remembers it.
+    pub async fn sign_in_remembering(
+        &mut self,
+        apple_id: &str,
+        password: &str,
+        remember: bool,
+    ) -> Result<SignInOutcome> {
+        // Before the choice: another account's sign-out takes the last one's with it.
+        self.forget_other_account(apple_id)?;
+        self.remember_password_choice(remember)?;
+        self.sign_in(apple_id, password).await
+    }
+
+    /// Whether this computer remembers the password, once a sign-in has proved it.
+    #[must_use]
+    pub fn remembers_password(&self) -> bool {
+        !self.session.password_unkept_by_choice
+    }
+
+    /// Remember the password from the next sign-in on, or stop: one kept now is erased, and
+    /// `Err` says the keyring would not erase it, with nothing changed. The session itself
+    /// stays as it is either way.
+    pub fn remember_password_choice(&mut self, remember: bool) -> Result<()> {
+        if !remember {
+            // Erased whether or not one is known of: a keyring locked at launch holds one this
+            // session was never told about. Only one known to be kept makes a refusal an error.
+            match self.store.forget_password() {
+                Err(e) if self.session.password_kept => return Err(e),
+                _ => {}
+            }
+            self.session.password = None;
+            self.session.password_kept = false;
+        }
+        if self.session.password_unkept_by_choice == remember {
+            self.session.password_unkept_by_choice = !remember;
+            self.save();
+        }
+        Ok(())
     }
 
     /// [`Self::sign_in`], saying whether a code Apple wants is asked for now.
@@ -2342,7 +2388,11 @@ impl Client {
 
     /// A password that proved itself at sign-in, kept in its own keyring entry; where the keyring
     /// will not keep it there, in the session as before, so signing back in still works.
+    /// Not at all where the person chose that it isn't.
     fn remember_password(&mut self, password: &str) {
+        if self.session.password_unkept_by_choice {
+            return;
+        }
         match self.store.keep_password(password) {
             Ok(()) => {
                 self.session.password = None;

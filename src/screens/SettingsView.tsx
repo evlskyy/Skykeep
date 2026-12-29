@@ -5,9 +5,8 @@ import { ConfirmSheet } from "../components/Confirm";
 import { toast, useErrorToast } from "../components/Toast";
 import { Progress } from "../components/Spinner";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Archive, ArrowDownCircle, Bell, ChevronLeft, LayoutGrid, Laptop, Plug, Settings as Gear, ShieldCheck, Smartphone, type LucideIcon } from "lucide-react";
+import { Archive, ArrowDownCircle, Bell, ChevronLeft, LayoutGrid, Laptop, Plug, Settings as Gear, ShieldCheck, type LucideIcon } from "lucide-react";
 import { icon } from "../components/icon";
-import { IPhonePane } from "../components/IPhonePane";
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { pickOpen } from "../lib/pick";
@@ -22,7 +21,7 @@ import {
   type BackupStatus,
   type AccountInfo,
   type ICloudStorage,
-  type DriveFolder,
+  type DriveFolder, type KeepAll,
   type ExportProgress,
   type LocalStorage,
   type LoginItem,
@@ -95,6 +94,18 @@ function folderState(words: Words, f: DriveFolder): string {
   if (w.held && w.held === w.files) return t(`settings.driveFilesHeld${plural(w.held)}`, { count: w.held });
   if (w.sending > 0) return t(`settings.driveFilesUploading${plural(w.files)}`, { count: w.files });
   return t(`settings.driveFilesWaitingToUpload${plural(w.files)}`, { count: w.files });
+}
+
+/** Where keeping all of iCloud Drive stands: only while it is on, and never more than one line. */
+function keepState(words: Words, k: KeepAll): string {
+  const { t, plural } = words;
+  if (k.listing && k.files === 0) return t("settings.keepAllChecking");
+  if (k.short !== null) return t("settings.keepAllShort", { size: size(words, k.short) });
+  if (k.metered) return t("settings.keepAllMetered");
+  if (k.doneFiles + k.failed < k.files) return t("settings.keepAllDownloading", { done: size(words, k.doneBytes), total: size(words, k.bytes) });
+  if (k.listing) return t("settings.keepAllChecking");
+  if (k.failed > 0) return t(`settings.keepAllFailed${plural(k.failed)}`, { count: k.failed });
+  return t("settings.keepAllDone", { size: size(words, k.bytes) });
 }
 
 /** A size on this computer, with the system's decimal mark: "6.8 GB", "6,8 GB". */
@@ -836,7 +847,6 @@ export function SettingsView({
     [
       { id: "computer", label: t("settings.thisComputer") },
       { id: "backup", label: t("settings.backupTitle") },
-      { id: "iphone", label: t("phone.title") },
     ],
     [
       { id: "connections", label: t("connections.title") },
@@ -1026,6 +1036,28 @@ export function SettingsView({
                     }
                   />
                 )}
+                {showDrive && folder?.on && folder.keepAll && (
+                  <div className="settings-row settings-row-under">
+                    <span className="settings-label settings-stack">
+                      {t("settings.keepAll")}
+                      {folder.keepAll.on && (
+                        <span className={`settings-hint${folder.keepAll.short !== null || folder.keepAll.failed > 0 ? " is-trouble" : ""}`} role="status">
+                          {keepState(words, folder.keepAll)}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      className="switch"
+                      role="switch"
+                      aria-checked={folder.keepAll.on}
+                      aria-label={t("settings.keepAll")}
+                      disabled={folderBusy}
+                      onClick={() => void api.driveKeepAll(!folder.keepAll!.on).then(setFolder, (e: unknown) => setError(messageOf(e)))}
+                    >
+                      <span className="switch-knob" />
+                    </button>
+                  </div>
+                )}
                 {showPhotos && (
                   <FolderRow
                     app="photos"
@@ -1070,9 +1102,6 @@ export function SettingsView({
               <PhotoCacheCap onError={setError} />
             </div>
           </Pane>
-        <Pane id="iphone" shown={pane === "iphone"} title={t("phone.title")}>
-            <IPhonePane />
-        </Pane>
         <Pane id="notifications" shown={pane === "notifications"} title={t("settings.notifications")}>
             <div className="settings-group">
               {(
@@ -1227,7 +1256,7 @@ export function SettingsView({
         {/* What Skykeep talks to and what stays here, a fact to a row in plain sight; the hosts and
             the rest of each open in place, never behind a link to somewhere else. */}
         <Pane id="privacy" shown={pane === "privacy"} title={t("settings.privacy")}>
-            <ReachGroup onConnections={() => choose("connections")} />
+            <ReachGroup onConnections={() => choose("connections")} onError={setError} />
           </Pane>
         <Pane id="updates" shown={pane === "updates"} title={t("settings.softwareUpdate")}>
             <UpdatesGroup />
@@ -1360,13 +1389,12 @@ function AppMark({ app }: { app: string }) {
   return src ? <img className="prefs-app-icon" src={src} alt="" draggable={false} /> : null;
 }
 
-type PaneId = "home" | "backup" | "computer" | "iphone" | "notifications" | "connections" | "general" | "apps" | "privacy" | "updates";
+type PaneId = "home" | "backup" | "computer" | "notifications" | "connections" | "general" | "apps" | "privacy" | "updates";
 
 /** Each section's mark in the sidebar: one plain glyph, as a Mac's own sidebars have them. */
 const TILES: Record<Exclude<PaneId, "home">, LucideIcon> = {
   backup: Archive,
   computer: Laptop,
-  iphone: Smartphone,
   notifications: Bell,
   apps: LayoutGrid,
   connections: Plug,
@@ -1644,7 +1672,7 @@ function AlternateCalendarRow() {
   );
 }
 
-type Reach = { accounts: string[]; apple: string[]; subscribed: string[]; updates: string[]; iphone: string[] };
+type Reach = { accounts: string[]; apple: string[]; subscribed: string[]; updates: string[] };
 
 /** What Skykeep can reach, as its network locks hold it (`network_reach`). */
 function useReach(): Reach | null {
@@ -1675,9 +1703,14 @@ function Hosts({ hosts }: { hosts: string[] }) {
  * (`quince_auth::releases::RELEASE_HOSTS`) for a copy that updates itself. Each is reached by a
  * client of its own that can reach nothing else.
  */
-function ReachGroup({ onConnections }: { onConnections: () => void }) {
+function ReachGroup({ onConnections, onError }: { onConnections: () => void; onError: (message: string) => void }) {
   const { t, plural } = useI18n();
   const reach = useReach();
+  const [password, setPassword] = useState<{ rememberPassword: boolean; passwordKept: boolean } | null>(null);
+  const readPassword = () => api.status().then(setPassword, () => {});
+  useEffect(() => void readPassword(), []);
+  // Shown as the engine then has it: a keyring that won't erase it leaves the switch on, and says so.
+  const remember = (on: boolean) => void api.rememberPassword(on).catch((e: unknown) => onError(messageOf(e))).then(readPassword);
   if (!reach) return null;
   const apple = reach.apple.filter((d) => !d.endsWith(".cn"));
   // A count of the servers a list of hosts names, or None: the hosts themselves behind the row.
@@ -1702,19 +1735,22 @@ function ReachGroup({ onConnections }: { onConnections: () => void }) {
             </>
           )}
         </Fact>
-        {reach.iphone.length > 0 && (
-          <Fact label={t("settings.iphoneIcons")} value={t("settings.reachAppStore")}>
-            <Hosts hosts={reach.iphone} />, {t("settings.iphoneIconsReachDesc")}
-          </Fact>
-        )}
         <AppsReachRow onOpen={onConnections} />
       </section>
       <h2 className="settings-heading">{t("settings.yourData")}</h2>
       <section className="settings-group settings-facts" aria-label={t("settings.yourData")}>
         <Fact label={t("settings.yourCopy")} value={t("settings.onThisComputer")} />
         <Fact label={t("settings.applePassword")} value={t("settings.neverSent")}>
-          {t("settings.passwordDetail")}
+          {t(password && !password.passwordKept ? "settings.passwordDetailNotKept" : "settings.passwordDetail")}
         </Fact>
+        {password && (
+          <div className="settings-row">
+            <span className="settings-label">{t("settings.rememberPassword")}</span>
+            <button className="switch" role="switch" aria-checked={password.rememberPassword} aria-label={t("settings.rememberPassword")} onClick={() => remember(!password.rememberPassword)}>
+              <span className="switch-knob" />
+            </button>
+          </div>
+        )}
         <Fact label={t("settings.analytics")} value={t("common.none")} />
         <Fact label={t("settings.skykeepServers")} value={t("common.none")} />
       </section>
